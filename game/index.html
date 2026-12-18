@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ember &amp; Tide — a duelling card game</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root{
+    --ink:#f4ead8; --dim:#c9b896;
+    --ember:#ff7a3c; --tide:#3cb8ff; --thorn:#7ed957; --stone:#c9a86a;
+    --panel:rgba(20,16,28,.82); --line:rgba(244,234,216,.22);
+  }
+  html,body{height:100%}
+  body{
+    font-family: Georgia, "Times New Roman", serif; color:var(--ink);
+    background:
+      radial-gradient(900px 500px at 15% -10%, rgba(255,122,60,.35), transparent 60%),
+      radial-gradient(900px 560px at 88% 112%, rgba(60,184,255,.32), transparent 60%),
+      linear-gradient(160deg,#171126 0%,#0d1b2e 55%,#081120 100%);
+    overflow:hidden; user-select:none;
+  }
+  button{font-family:inherit; cursor:pointer}
+  /* ---------- screens ---------- */
+  .screen{position:fixed; inset:0; display:none; flex-direction:column; align-items:center; justify-content:center; gap:18px; padding:24px; text-align:center}
+  .screen.on{display:flex}
+  .screen.dim{background:rgba(5,6,16,.72); backdrop-filter:blur(3px); z-index:40}
+  h1.logo{font-size:clamp(44px,8vw,88px); letter-spacing:.04em; line-height:1.02;
+    background:linear-gradient(92deg,#ffb03c,#ff7a3c 38%,#f4ead8 55%,#3cb8ff 82%);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+    filter:drop-shadow(0 4px 18px rgba(0,0,0,.55))}
+  .tagline{font-size:clamp(15px,2.2vw,20px); color:var(--dim); font-style:italic; max-width:640px}
+  .bigbtn{background:linear-gradient(180deg,#ff9a4c,#e85d1f); color:#fff7ea; border:1px solid #ffc79a;
+    font-size:22px; font-weight:bold; letter-spacing:.06em; padding:14px 46px; border-radius:999px;
+    box-shadow:0 8px 26px rgba(232,93,31,.45), inset 0 1px 0 rgba(255,255,255,.5)}
+  .bigbtn:hover{filter:brightness(1.1)}
+  .ghostbtn{background:transparent; color:var(--ink); border:1px solid var(--line); font-size:16px;
+    padding:10px 28px; border-radius:999px}
+  .ghostbtn:hover{border-color:var(--ink)}
+  .fan{display:flex; margin:6px 0 -2px}
+  .fan .mini{margin:0 -14px; transform-origin:50% 120%}
+  .howto{max-width:680px; background:var(--panel); border:1px solid var(--line); border-radius:16px;
+    padding:20px 26px; text-align:left; font-size:16px; line-height:1.55}
+  .howto b{color:#ffb03c}
+  .result-title{font-size:clamp(42px,7vw,76px); letter-spacing:.05em}
+  .win-title{color:#ffd76a; text-shadow:0 0 34px rgba(255,180,60,.65)}
+  .loss-title{color:#8fc9ff; text-shadow:0 0 34px rgba(60,150,255,.6)}
+  /* ---------- table ---------- */
+  #table{display:none; height:100vh; flex-direction:column; padding:10px 16px 12px; gap:6px}
+  #table.on{display:flex}
+  .heroRow{display:flex; align-items:center; gap:14px; min-height:64px}
+  .hero{display:flex; align-items:center; gap:12px; background:var(--panel); border:1px solid var(--line);
+    border-radius:14px; padding:7px 16px 7px 9px; transition:box-shadow .15s, border-color .15s}
+  .hero.targetable{border-color:#ff5d5d; box-shadow:0 0 0 2px rgba(255,93,93,.65), 0 0 22px rgba(255,93,93,.4); cursor:pointer}
+  .portrait{width:50px; height:50px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+    font-size:27px; border:2px solid var(--line)}
+  .portrait.foe{background:radial-gradient(circle at 35% 30%,#2e6ea8,#0d2c4a)}
+  .portrait.you{background:radial-gradient(circle at 35% 30%,#c85a24,#5c2410)}
+  .heroName{font-size:18px; font-weight:bold; letter-spacing:.03em}
+  .heroSub{font-size:12.5px; color:var(--dim)}
+  .hp{font-size:24px; font-weight:bold; color:#ff8f8f; min-width:64px; text-align:center}
+  .hp small{display:block; font-size:10.5px; color:var(--dim); letter-spacing:.14em; font-weight:normal}
+  .pips{display:flex; gap:4px; align-items:center}
+  .pip{width:17px; height:17px; border-radius:50% 50% 50% 4px; transform:rotate(45deg);
+    background:#2a2438; border:1px solid var(--line)}
+  .pip.full{background:radial-gradient(circle at 40% 35%,#ffd76a,#ff7a3c); border-color:#ffc79a;
+    box-shadow:0 0 9px rgba(255,140,60,.8)}
+  .spacer{flex:1}
+  .meta{font-size:13.5px; color:var(--dim); text-align:right; line-height:1.45}
+  .meta b{color:var(--ink)}
+  #banner{text-align:center; font-size:17px; font-style:italic; color:#ffe2b0; min-height:23px;
+    text-shadow:0 2px 8px rgba(0,0,0,.7)}
+  .board{flex:1; display:flex; align-items:center; justify-content:center; gap:14px; min-height:118px;
+    border:1px dashed rgba(244,234,216,.14); border-radius:18px; padding:8px;
+    background:radial-gradient(70% 130% at 50% 50%, rgba(244,234,216,.055), transparent)}
+  .board:empty::after{content:attr(data-empty); color:rgba(244,234,216,.35); font-style:italic; font-size:15px}
+  /* ---------- cards ---------- */
+  .card{position:relative; width:118px; height:162px; border-radius:13px; flex:0 0 auto;
+    background:linear-gradient(165deg,#fdf6e3,#e9dcc0); color:#2b2118; padding:8px 9px;
+    border:2px solid #8a6f45; box-shadow:0 7px 18px rgba(0,0,0,.5);
+    display:flex; flex-direction:column; transition:transform .14s, box-shadow .14s}
+  .card .cost{position:absolute; top:-9px; left:-9px; width:31px; height:31px; border-radius:50%;
+    background:radial-gradient(circle at 38% 32%,#ffd76a,#e85d1f); color:#fff; font-weight:bold; font-size:17px;
+    display:flex; align-items:center; justify-content:center; border:2px solid #fff2d8; z-index:2;
+    box-shadow:0 3px 8px rgba(0,0,0,.45)}
+  .card .art{height:56px; border-radius:8px; display:flex; align-items:center; justify-content:center;
+    font-size:36px; margin-bottom:5px; border:1px solid rgba(0,0,0,.18)}
+  .art.ember{background:linear-gradient(150deg,#ffd9a0,#ff7a3c)}
+  .art.tide{background:linear-gradient(150deg,#bfe9ff,#2f8fd0)}
+  .art.thorn{background:linear-gradient(150deg,#dff5c0,#5da83c)}
+  .art.stone{background:linear-gradient(150deg,#efe0c2,#a8895a)}
+  .card .name{font-size:14.5px; font-weight:bold; line-height:1.12; min-height:32px}
+  .card .kind{font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; color:#7a6440}
+  .card .text{font-size:11.5px; line-height:1.3; color:#4c3d2a; margin-top:2px}
+  .card .stats{margin-top:auto; display:flex; justify-content:space-between; font-weight:bold; font-size:18px}
+  .card .atk{color:#b03a12}.card .hpc{color:#a11f2e}
+  .card .stats .hurt{color:#e01f2e; text-shadow:0 0 6px rgba(255,60,60,.55)}
+  .card.mini{width:104px; height:146px}
+  .card.back{background:repeating-linear-gradient(45deg,#24365e 0 10px,#1a2a4c 10px 20px);
+    border-color:#5f7fb8; align-items:center; justify-content:center; color:#bcd6ff; font-size:34px}
+  .hand{display:flex; justify-content:center; gap:10px; min-height:170px; align-items:flex-end}
+  .hand .card{cursor:pointer}
+  .hand .card.playable:hover{transform:translateY(-16px) scale(1.05); z-index:5}
+  .hand .card.unplayable{filter:grayscale(.65) brightness(.72); cursor:not-allowed}
+  .hand .card.selected{transform:translateY(-20px) scale(1.07); box-shadow:0 0 0 3px #ffd76a,0 14px 28px rgba(0,0,0,.6); z-index:6}
+  .board .card{width:112px; height:154px}
+  .board .card.ready{box-shadow:0 0 0 2px rgba(255,215,106,.9),0 7px 18px rgba(0,0,0,.5); cursor:pointer}
+  .board .card.picked{transform:translateY(-10px) scale(1.06); box-shadow:0 0 0 3px #ff7a3c,0 14px 28px rgba(0,0,0,.6)}
+  .board .card.targetable{box-shadow:0 0 0 3px rgba(255,93,93,.9),0 7px 18px rgba(0,0,0,.5); cursor:pointer}
+  .board .card.tired{filter:saturate(.55) brightness(.85)}
+  .badge{position:absolute; top:6px; right:6px; font-size:13px; background:rgba(20,16,28,.85);
+    color:#ffe2b0; border-radius:999px; padding:1px 7px; z-index:2}
+  .foeHand{display:flex; gap:6px; align-items:center}
+  .foeHand .card.back{width:44px; height:62px; font-size:17px; border-radius:7px}
+  /* ---------- controls / log ---------- */
+  #controls{display:flex; align-items:center; gap:12px}
+  #endTurn{background:linear-gradient(180deg,#ffd76a,#e8a01f); color:#3a2405; border:1px solid #ffe9b0;
+    font-size:18px; font-weight:bold; padding:11px 34px; border-radius:999px;
+    box-shadow:0 6px 20px rgba(232,160,31,.4)}
+  #endTurn:disabled{filter:grayscale(.8) brightness(.7); cursor:not-allowed}
+  #log{flex:1; font-size:13px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .iconbtn{background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:999px;
+    width:40px; height:40px; font-size:17px}
+  .floater{position:fixed; z-index:60; font-size:26px; font-weight:bold; pointer-events:none;
+    text-shadow:0 2px 6px #000; animation:floatUp 1s ease-out forwards}
+  @keyframes floatUp{from{opacity:1; transform:translateY(0)} to{opacity:0; transform:translateY(-52px)}}
+  @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+  .shaking{animation:shake .28s ease-in-out 2}
+  @media (max-width:900px){ .card{width:96px;height:138px} .board .card{width:92px;height:130px}
+    .hand{min-height:146px; gap:6px} .card .art{height:42px;font-size:28px} }
+</style>
+</head>
+<body>
+
+<!-- ===== title ===== -->
+<section id="titleScreen" class="screen on">
+  <div class="fan" id="titleFan"></div>
+  <h1 class="logo">Ember &amp; Tide</h1>
+  <p class="tagline">A duelling card game of fire and water. Summon spirits, guard your
+     keeper, and drown — or burn — the Tidekeeper before she does the same to you.</p>
+  <button class="bigbtn" id="playBtn">▶&nbsp; Play</button>
+  <button class="ghostbtn" id="howBtn">How to play</button>
+  <p class="tagline" style="font-size:13.5px">Mouse or keys 1–7 to pick a card · Enter ends your turn · M mutes</p>
+</section>
+
+<section id="howScreen" class="screen dim">
+  <div class="howto">
+    <p><b>Goal.</b> Bring the Tidekeeper from 24 life to 0 before she brings you there.</p>
+    <p><b>Each turn</b> you gain one more ember (up to 6), your embers refill, and you draw a card.
+       Play spirits and spells by clicking them; a card's orange orb is its ember cost.</p>
+    <p><b>Attacking.</b> Click one of your glowing spirits, then click an enemy spirit or the
+       Tidekeeper herself. Spirits rest the turn they arrive unless they have <b>Swift</b>.
+       A <b>Guard</b> spirit must be attacked before anything behind it.</p>
+    <p><b>Keywords.</b> <b>Drain</b> heals your keeper for the damage dealt.
+       <b>Aegis</b> blocks the first damage a spirit would take.
+       When your deck runs out, the tide itself bites: fatigue damage grows each draw.</p>
+  </div>
+  <button class="bigbtn" id="howBackBtn">Back</button>
+</section>
+
+<!-- ===== table ===== -->
+<main id="table">
+  <div class="heroRow">
+    <div class="hero" id="foeHero">
+      <div class="portrait foe">🌊</div>
+      <div><div class="heroName">The Tidekeeper</div><div class="heroSub">keeper of the deep</div></div>
+      <div class="hp"><span id="foeHp">24</span><small>LIFE</small></div>
+    </div>
+    <div class="foeHand" id="foeHand"></div>
+    <div class="spacer"></div>
+    <div class="meta" id="foeMeta"></div>
+  </div>
+
+  <div class="board" id="foeBoard" data-empty="the tide is quiet…"></div>
+  <div id="banner">Your move.</div>
+  <div class="board" id="youBoard" data-empty="summon a spirit to begin"></div>
+
+  <div class="heroRow">
+    <div class="hero" id="youHero">
+      <div class="portrait you">🔥</div>
+      <div><div class="heroName">You, Emberkeeper</div><div class="heroSub">keeper of the flame</div></div>
+      <div class="hp"><span id="youHp">24</span><small>LIFE</small></div>
+    </div>
+    <div>
+      <div class="heroSub" style="margin-bottom:4px">EMBERS <b id="emberText" style="color:var(--ink)"></b></div>
+      <div class="pips" id="pips"></div>
+    </div>
+    <div class="spacer"></div>
+    <div class="meta" id="youMeta"></div>
+  </div>
+
+  <div class="hand" id="hand"></div>
+
+  <div id="controls">
+    <div id="log"></div>
+    <button class="iconbtn" id="muteBtn" title="Mute (M)">🔊</button>
+    <button class="iconbtn" id="helpBtn" title="How to play (H)">?</button>
+    <button id="endTurn">End turn ⏎</button>
+  </div>
+</main>
+
+<!-- ===== results ===== -->
+<section id="winScreen" class="screen dim">
+  <div style="font-size:64px">🏆</div>
+  <h2 class="result-title win-title">The tide recedes!</h2>
+  <p class="tagline" id="winText">You win.</p>
+  <button class="bigbtn" data-again>Play again</button>
+</section>
+<section id="lossScreen" class="screen dim">
+  <div style="font-size:64px">🌊</div>
+  <h2 class="result-title loss-title">The flame goes out…</h2>
+  <p class="tagline" id="lossText">The Tidekeeper wins this time.</p>
+  <button class="bigbtn" data-again>Try again</button>
+</section>
+
+<script>
+"use strict";
+/* ================= card pool (original) ================= */
+const POOL = [
+  {id:"imp",    name:"Ember Imp",      el:"ember", icon:"👺", cost:1, atk:2, hp:1, kw:["Swift"],  text:"Swift. It arrives already grinning."},
+  {id:"sprite", name:"Tide Sprite",    el:"tide",  icon:"🧚", cost:1, atk:1, hp:2, kw:[], draw:1, text:"When played, draw a card."},
+  {id:"cub",    name:"Thorn Cub",      el:"thorn", icon:"🦊", cost:2, atk:2, hp:3, kw:[],         text:"Small paws, sharp opinions."},
+  {id:"sentry", name:"Stone Sentry",   el:"stone", icon:"🗿", cost:2, atk:1, hp:5, kw:["Guard"],  text:"Guard. It has never once blinked."},
+  {id:"fox",    name:"Ember Fox",      el:"ember", icon:"🦊", cost:3, atk:3, hp:3, kw:[],         text:"Its tail writes sparks in the dark."},
+  {id:"serpent",name:"Tide Serpent",   el:"tide",  icon:"🐍", cost:3, atk:2, hp:4, kw:["Drain"],  text:"Drain. Every bite is a small tide coming in."},
+  {id:"stag",   name:"Thorn Stag",     el:"thorn", icon:"🦌", cost:4, atk:4, hp:4, kw:["Aegis"],  text:"Aegis. The first blow breaks on antlers."},
+  {id:"golem",  name:"Stone Golem",    el:"stone", icon:"🤖", cost:4, atk:3, hp:6, kw:["Guard"],  text:"Guard. A wall that occasionally punches."},
+  {id:"drake",  name:"Ember Drake",    el:"ember", icon:"🐲", cost:5, atk:5, hp:4, kw:["Swift"],  text:"Swift. The sky, briefly, is on fire."},
+  {id:"levi",   name:"Tide Leviathan", el:"tide",  icon:"🐋", cost:6, atk:6, hp:7, kw:[],         text:"The deep, standing up."},
+  {id:"spark",  name:"Spark",          el:"ember", icon:"⚡", cost:1, spell:"spark",          text:"Deal 2 damage to any enemy."},
+  {id:"mend",   name:"Mend",           el:"tide",  icon:"💧", cost:2, spell:"mend",           text:"Restore 5 life to your keeper. Draw a card."},
+  {id:"kindle", name:"Kindle",         el:"thorn", icon:"🌿", cost:2, spell:"kindle",         text:"Your spirits gain +1 attack."},
+];
+const byId = Object.fromEntries(POOL.map(c => [c.id, c]));
+const DECK_RECIPE = ["imp","imp","sprite","sprite","cub","cub","sentry","sentry","fox","fox",
+  "serpent","serpent","stag","stag","golem","golem","drake","levi","spark","spark","mend","kindle","cub","fox"];
+
+/* ================= state ================= */
+let S = null, uid = 1, muted = false, audioCtx = null;
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+function makeSide(name){
+  return { name, hp:24, maxHp:24, deck:shuffle(DECK_RECIPE.slice()), hand:[], board:[],
+           embers:0, maxEmbers:0, fatigue:0 };
+}
+function newGame(){
+  uid = 1;
+  S = { you:makeSide("you"), foe:makeSide("foe"), turn:0, phase:"you",
+        pickedHand:-1, pickedMinion:-1, aimingSpark:false, over:false, log:[] };
+  for(let i=0;i<4;i++){ draw(S.you,true); draw(S.foe,true); }
+  startTurn(S.you, true);
+  say("Your move, Emberkeeper. Play a card, then attack.");
+  render();
+}
+function log(msg){ S.log.unshift(msg); S.log = S.log.slice(0,3); }
+function say(msg){ $("banner").textContent = msg; }
+
+function draw(side, silent){
+  if(side.deck.length === 0){
+    side.fatigue++; side.hp -= side.fatigue;
+    if(!silent) log((side===S.you?"You take":"Tidekeeper takes") + " " + side.fatigue + " fatigue damage.");
+    checkEnd(); return;
+  }
+  if(side.hand.length < 8) side.hand.push(side.deck.pop());
+}
+function startTurn(side, first){
+  S.turn++;
+  side.maxEmbers = Math.min(6, side.maxEmbers + 1);
+  side.embers = side.maxEmbers;
+  for(const m of side.board) m.canAttack = true;
+  if(!first) draw(side);
+}
+
+/* ================= playing cards ================= */
+function summon(side, cardId){
+  const c = byId[cardId];
+  const m = { uid:uid++, cardId, atk:c.atk, hp:c.hp, maxHp:c.hp,
+              kw:c.kw.slice(), canAttack:c.kw.includes("Swift"), aegis:c.kw.includes("Aegis") };
+  side.board.push(m);
+  if(c.draw) draw(side);
+  return m;
+}
+function playFromHand(side, idx){
+  const cardId = side.hand[idx], c = byId[cardId];
+  if(c.cost > side.embers) return false;
+  if(!c.spell && side.board.length >= 5) return false;
+  side.embers -= c.cost;
+  side.hand.splice(idx,1);
+  if(c.spell === "mend"){ side.hp = Math.min(side.maxHp, side.hp + 5); draw(side);
+    log((side===S.you?"You mend":"Tidekeeper mends") + " for 5 and draw."); }
+  else if(c.spell === "kindle"){ for(const m of side.board) m.atk++;
+    log((side===S.you?"You kindle":"Tidekeeper kindles") + " every spirit +1 attack."); }
+  else if(c.spell === "spark"){ /* resolved by caller with a target */ }
+  else { summon(side, cardId);
+    log((side===S.you?"You summon ":"Tidekeeper summons ") + c.name + "."); }
+  return true;
+}
+function damageMinion(side, m, dmg){
+  if(dmg <= 0) return;
+  if(m.aegis){ m.aegis = false; log(byId[m.cardId].name + "'s Aegis absorbs the blow."); return; }
+  m.hp -= dmg;
+}
+function sweep(){
+  for(const side of [S.you, S.foe]){
+    const dead = side.board.filter(m => m.hp <= 0);
+    for(const m of dead) log(byId[m.cardId].name + " is destroyed.");
+    side.board = side.board.filter(m => m.hp > 0);
+  }
+}
+function attack(attackerSide, m, targetSide, target){
+  m.canAttack = false;
+  const mName = byId[m.cardId].name;
+  if(target === "hero"){
+    targetSide.hp -= m.atk;
+    log(mName + " hits " + (targetSide===S.you?"you":"the Tidekeeper") + " for " + m.atk + ".");
+    floatText(targetSide===S.you ? $("youHero") : $("foeHero"), "-" + m.atk, "#ff8f8f");
+    shake(targetSide===S.you ? $("youHero") : $("foeHero"));
+  } else {
+    log(mName + " attacks " + byId[target.cardId].name + ".");
+    floatText(boardEl(targetSide, target), "-" + m.atk, "#ff8f8f");
+    floatText(boardEl(attackerSide, m), "-" + target.atk, "#ffb03c");
+    damageMinion(targetSide, target, m.atk);
+    damageMinion(attackerSide, m, target.atk);
+  }
+  if(m.kw.includes("Drain") && m.atk > 0){
+    attackerSide.hp = Math.min(attackerSide.maxHp, attackerSide.hp + m.atk);
+    log(mName + " drains " + m.atk + " life back.");
+  }
+  sweep(); checkEnd();
+}
+function guards(side){ return side.board.filter(m => m.kw.includes("Guard")); }
+function legalTargets(defSide){
+  const g = guards(defSide);
+  return g.length ? g : defSide.board.slice();   // hero also legal only when no Guard
+}
+function checkEnd(){
+  if(!S || S.over) return;
+  if(S.foe.hp <= 0 || S.you.hp <= 0){
+    S.over = true;
+    const won = S.foe.hp <= 0 && S.you.hp > 0;
+    setTimeout(() => {
+      $(won ? "winText" : "lossText").textContent = won
+        ? "Victory in " + Math.ceil(S.turn/2) + " rounds, with " + Math.max(0,S.you.hp) + " life to spare. The embers dance."
+        : "The Tidekeeper stands at " + Math.max(0,S.foe.hp) + " life. Shuffle up and burn brighter.";
+      $(won ? "winScreen" : "lossScreen").classList.add("on");
+      tone(won ? [523,659,784,1046] : [392,330,262,196]);
+    }, 650);
+  }
+}
+
+/* ================= AI ================= */
+async function aiTurn(){
+  S.phase = "foe"; render();
+  say("The Tidekeeper stirs…");
+  await sleep(750);
+  startTurn(S.foe); render(); await sleep(450);
+
+  // play cards: biggest affordable spirit first, spells when sensible
+  let guardLoop = 0;
+  while(!S.over && guardLoop++ < 12){
+    const playable = S.foe.hand.map((id,i)=>({id,i,c:byId[id]}))
+      .filter(x => x.c.cost <= S.foe.embers && (x.c.spell || S.foe.board.length < 5));
+    if(!playable.length) break;
+    playable.sort((a,b) => (b.c.cost - a.c.cost));
+    let pick = playable.find(x => !x.c.spell)
+            || playable.find(x => x.c.spell === "mend" && S.foe.hp <= 17)
+            || playable.find(x => x.c.spell === "kindle" && S.foe.board.length >= 2)
+            || playable.find(x => x.c.spell === "spark");
+    if(!pick) break;
+    if(pick.c.spell === "spark"){
+      const targets = legalTargets(S.you).filter(m => m.hp <= 2 && !m.aegis)
+        .sort((a,b)=>b.atk-a.atk);
+      S.foe.embers -= pick.c.cost; S.foe.hand.splice(pick.i,1);
+      if(targets.length){ log("Tidekeeper's Spark zaps " + byId[targets[0].cardId].name + " for 2.");
+        floatText(boardEl(S.you, targets[0]), "-2", "#8fc9ff"); damageMinion(S.you, targets[0], 2); }
+      else { log("Tidekeeper's Spark hits you for 2."); S.you.hp -= 2;
+        floatText($("youHero"), "-2", "#8fc9ff"); shake($("youHero")); }
+      sweep(); checkEnd();
+    } else {
+      playFromHand(S.foe, pick.i);
+    }
+    tone([330]); render(); await sleep(620);
+  }
+
+  // attack: lethal first, then good trades, else face (respecting Guard)
+  for(const m of S.foe.board.slice()){
+    if(S.over) break;
+    if(!m.canAttack || m.hp <= 0) continue;
+    const targets = legalTargets(S.you);
+    const canFace = guards(S.you).length === 0;
+    let target = null;
+    if(canFace && m.atk >= S.you.hp) target = "hero";
+    else {
+      const kills = targets.filter(t => !t.aegis && t.hp <= m.atk && t.atk >= 2)
+                           .sort((a,b)=>b.atk-a.atk);
+      const bigThreat = targets.filter(t => t.atk >= 4).sort((a,b)=>b.atk-a.atk);
+      if(kills.length && (kills[0].atk >= m.atk - 1 || !canFace)) target = kills[0];
+      else if(!canFace) target = targets.sort((a,b)=>a.hp-b.hp)[0];
+      else if(bigThreat.length && m.hp > bigThreat[0].atk) target = bigThreat[0];
+      else target = "hero";
+    }
+    if(target){ attack(S.foe, m, S.you, target); tone([196]); render(); await sleep(650); }
+  }
+
+  if(S.over) return;
+  S.phase = "you";
+  startTurn(S.you);
+  say("Your move, Emberkeeper.");
+  render();
+}
+
+/* ================= rendering ================= */
+function cardEl(cardId, opts){
+  opts = opts || {};
+  const c = byId[cardId];
+  const el = document.createElement("div");
+  el.className = "card" + (opts.mini ? " mini" : "");
+  const atk = opts.minion ? opts.minion.atk : c.atk;
+  const hp  = opts.minion ? opts.minion.hp  : c.hp;
+  const hurt = opts.minion && hp < opts.minion.maxHp;
+  el.innerHTML =
+    '<div class="cost">' + c.cost + '</div>' +
+    (opts.minion && opts.minion.aegis ? '<div class="badge">🛡 Aegis</div>' : '') +
+    '<div class="art ' + c.el + '">' + c.icon + '</div>' +
+    '<div class="name">' + c.name + '</div>' +
+    '<div class="kind">' + c.el + (c.spell ? " spell" : " spirit") + '</div>' +
+    '<div class="text">' + c.text + '</div>' +
+    (c.spell ? '' : '<div class="stats"><span class="atk">⚔ ' + atk + '</span>' +
+                     '<span class="hpc' + (hurt ? " hurt" : "") + '">♥ ' + hp + '</span></div>');
+  return el;
+}
+function boardEl(side, minion){
+  const host = side === S.you ? $("youBoard") : $("foeBoard");
+  return host.children[side.board.indexOf(minion)] || host;
+}
+function render(){
+  if(!S) return;
+  $("foeHp").textContent = Math.max(0, S.foe.hp);
+  $("youHp").textContent = Math.max(0, S.you.hp);
+  $("emberText").textContent = S.you.embers + " / " + S.you.maxEmbers;
+  $("pips").innerHTML = "";
+  for(let i=0;i<6;i++){ const p=document.createElement("div");
+    p.className = "pip" + (i < S.you.embers ? " full" : ""); $("pips").appendChild(p); }
+  $("foeMeta").innerHTML = "Round <b>" + Math.ceil(S.turn/2) + "</b><br>Deck <b>" + S.foe.deck.length +
+    "</b> · Hand <b>" + S.foe.hand.length + "</b>";
+  $("youMeta").innerHTML = "Your deck <b>" + S.you.deck.length + "</b> cards<br>" +
+    (S.phase === "you" ? "Your turn" : "Tidekeeper's turn");
+  $("log").textContent = S.log.join("   ·   ");
+
+  // foe hand as card backs
+  const fh = $("foeHand"); fh.innerHTML = "";
+  for(let i=0;i<S.foe.hand.length;i++){ const b=document.createElement("div");
+    b.className="card back"; b.textContent="🌊"; fh.appendChild(b); }
+
+  const aiming = S.phase === "you" && !S.over && (S.pickedMinion >= 0 || S.aimingSpark);
+  const legal = aiming ? legalTargets(S.foe) : [];
+  $("foeHero").classList.toggle("targetable", aiming && guards(S.foe).length === 0);
+
+  renderBoard($("foeBoard"), S.foe, legal);
+  renderBoard($("youBoard"), S.you, []);
+
+  const hand = $("hand"); hand.innerHTML = "";
+  S.you.hand.forEach((cardId, i) => {
+    const c = byId[cardId];
+    const el = cardEl(cardId);
+    const playable = S.phase === "you" && !S.over && c.cost <= S.you.embers &&
+                     (c.spell || S.you.board.length < 5);
+    el.classList.add(playable ? "playable" : "unplayable");
+    if(i === S.pickedHand) el.classList.add("selected");
+    el.title = "Key " + (i+1);
+    el.onclick = () => clickHand(i);
+    hand.appendChild(el);
+  });
+  $("endTurn").disabled = S.phase !== "you" || S.over;
+}
+function renderBoard(host, side, legal){
+  host.innerHTML = "";
+  side.board.forEach((m, i) => {
+    const el = cardEl(m.cardId, {minion:m});
+    if(side === S.you && S.phase === "you" && !S.over && m.canAttack) el.classList.add("ready");
+    if(side === S.you && !m.canAttack) el.classList.add("tired");
+    if(side === S.you && i === S.pickedMinion) el.classList.add("picked");
+    if(legal.includes(m)) el.classList.add("targetable");
+    el.onclick = () => side === S.you ? clickOwnMinion(i) : clickEnemyMinion(i);
+    host.appendChild(el);
+  });
+}
+
+/* ================= player input ================= */
+function clearPicks(){ S.pickedHand = -1; S.pickedMinion = -1; S.aimingSpark = false; }
+function clickHand(i){
+  if(S.phase !== "you" || S.over) return;
+  const c = byId[S.you.hand[i]];
+  if(c.cost > S.you.embers){ say("Not enough embers for " + c.name + " (needs " + c.cost + ")."); return; }
+  if(!c.spell && S.you.board.length >= 5){ say("Your board is full — five spirits at most."); return; }
+  if(c.spell === "spark"){
+    if(S.pickedHand === i){ clearPicks(); say("Spark put away."); }
+    else { clearPicks(); S.pickedHand = i; S.aimingSpark = true;
+           say("Spark: click an enemy spirit" + (guards(S.foe).length ? " (a Guard blocks the Tidekeeper)." : " or the Tidekeeper.")); }
+    render(); return;
+  }
+  clearPicks();
+  playFromHand(S.you, i);
+  tone([440, 587]);
+  say(c.spell ? c.name + " cast." : c.name + " joins your board" +
+      (c.kw && c.kw.includes("Swift") ? " — Swift, it may attack now!" : "."));
+  checkEnd(); render();
+}
+function clickOwnMinion(i){
+  if(S.phase !== "you" || S.over) return;
+  const m = S.you.board[i];
+  if(!m.canAttack){ say(byId[m.cardId].name + " is resting — it attacks next turn."); return; }
+  if(S.pickedMinion === i){ clearPicks(); say("Attack cancelled."); }
+  else { clearPicks(); S.pickedMinion = i;
+         say(byId[m.cardId].name + " ready — click " +
+             (guards(S.foe).length ? "the Guard spirit." : "an enemy spirit or the Tidekeeper.")); }
+  render();
+}
+function clickEnemyMinion(i){
+  if(S.phase !== "you" || S.over) return;
+  const target = S.foe.board[i];
+  if(S.aimingSpark){
+    if(!legalTargets(S.foe).includes(target)){ say("A Guard spirit blocks that — Spark the Guard first."); return; }
+    S.you.embers -= byId.spark.cost;
+    S.you.hand.splice(S.pickedHand, 1);
+    log("Your Spark zaps " + byId[target.cardId].name + " for 2.");
+    floatText(boardEl(S.foe, target), "-2", "#ffd76a");
+    damageMinion(S.foe, target, 2); sweep();
+    clearPicks(); tone([880, 660]); say("Spark away!");
+    checkEnd(); render(); return;
+  }
+  if(S.pickedMinion < 0){ say("Pick one of your glowing spirits first, then a target."); return; }
+  if(!legalTargets(S.foe).includes(target)){ say("A Guard spirit must be attacked first."); return; }
+  const m = S.you.board[S.pickedMinion];
+  clearPicks(); attack(S.you, m, S.foe, target); tone([262]);
+  say(S.over ? "" : "Good hit. Anything else?");
+  render();
+}
+$("foeHero").onclick = () => {
+  if(!S || S.phase !== "you" || S.over) return;
+  if(guards(S.foe).length){ say("A Guard spirit shields the Tidekeeper."); return; }
+  if(S.aimingSpark){
+    S.you.embers -= byId.spark.cost;
+    S.you.hand.splice(S.pickedHand, 1);
+    S.foe.hp -= 2; log("Your Spark hits the Tidekeeper for 2.");
+    floatText($("foeHero"), "-2", "#ffd76a"); shake($("foeHero"));
+    clearPicks(); tone([880, 660]); checkEnd(); render(); return;
+  }
+  if(S.pickedMinion < 0) return;
+  const m = S.you.board[S.pickedMinion];
+  clearPicks(); attack(S.you, m, S.foe, "hero"); tone([262]);
+  say(S.over ? "" : "Straight at the Tidekeeper!");
+  render();
+};
+$("endTurn").onclick = () => {
+  if(S.phase !== "you" || S.over) return;
+  clearPicks(); tone([392]);
+  aiTurn();
+};
+
+/* ================= juice ================= */
+function floatText(el, text, color){
+  if(!el || !el.getBoundingClientRect) return;
+  const r = el.getBoundingClientRect();
+  const f = document.createElement("div");
+  f.className = "floater"; f.textContent = text; f.style.color = color;
+  f.style.left = (r.left + r.width/2 - 16) + "px"; f.style.top = (r.top + 6) + "px";
+  document.body.appendChild(f); setTimeout(() => f.remove(), 1050);
+}
+function shake(el){ if(!el) return; el.classList.remove("shaking"); void el.offsetWidth; el.classList.add("shaking"); }
+function tone(freqs){
+  if(muted) return;
+  try{
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    freqs.forEach((f, i) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = "triangle"; o.frequency.value = f;
+      g.gain.setValueAtTime(.12, audioCtx.currentTime + i*.11);
+      g.gain.exponentialRampToValueAtTime(.001, audioCtx.currentTime + i*.11 + .22);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(audioCtx.currentTime + i*.11); o.stop(audioCtx.currentTime + i*.11 + .25);
+    });
+  }catch(e){ /* sound is a garnish, never a blocker */ }
+}
+
+/* ================= screens & keys ================= */
+function showTable(){ $("titleScreen").classList.remove("on"); $("table").classList.add("on"); }
+$("playBtn").onclick = () => { showTable(); newGame(); tone([523,659,784]); };
+$("howBtn").onclick = () => $("howScreen").classList.add("on");
+$("howBackBtn").onclick = () => $("howScreen").classList.remove("on");
+$("helpBtn").onclick = () => $("howScreen").classList.add("on");
+$("muteBtn").onclick = () => { muted = !muted; $("muteBtn").textContent = muted ? "🔇" : "🔊"; };
+document.querySelectorAll("[data-again]").forEach(b => b.onclick = () => {
+  $("winScreen").classList.remove("on"); $("lossScreen").classList.remove("on");
+  showTable(); newGame();
+});
+document.addEventListener("keydown", e => {
+  if(e.key === "m" || e.key === "M"){ $("muteBtn").click(); return; }
+  if(e.key === "h" || e.key === "H"){ $("howScreen").classList.toggle("on"); return; }
+  if(!$("table").classList.contains("on") || !S) return;
+  if(e.key === "Enter" && S.phase === "you" && !S.over) $("endTurn").click();
+  if(e.key === "Escape"){ clearPicks(); render(); }
+  const n = parseInt(e.key, 10);
+  if(n >= 1 && n <= S.you.hand.length) clickHand(n - 1);
+});
+
+/* title fan of sample cards */
+["drake","serpent","stag"].forEach((id, i) => {
+  const el = cardEl(id, {mini:true});
+  el.style.transform = "rotate(" + ((i-1)*11) + "deg) translateY(" + (Math.abs(i-1)*10) + "px)";
+  $("titleFan").appendChild(el);
+});
+
+/* ================= screenshot / demo states =================
+   #shot=title | battle | win | loss renders a fixed, readable position
+   so screenshots show the real game exactly as players see it. */
+(function demo(){
+  const shot = ((location.hash + location.search).match(/shot=(\w+)/) || [])[1];
+  if(!shot || shot === "title") return;
+  showTable(); newGame();
+  // a legible mid-game position, built through the game's own rules
+  S.you.hp = 17; S.foe.hp = 14; S.turn = 9;
+  S.you.maxEmbers = 5; S.you.embers = 3; S.foe.maxEmbers = 5; S.foe.embers = 0;
+  S.you.board = []; S.foe.board = [];
+  const a = summon(S.you, "fox");   a.canAttack = true;
+  const b = summon(S.you, "sentry"); b.canAttack = true; b.hp = 3;
+  const c = summon(S.you, "serpent"); c.canAttack = true;
+  const d = summon(S.foe, "golem"); d.hp = 4;
+  const e = summon(S.foe, "cub");
+  const f = summon(S.foe, "stag");
+  S.you.hand = ["drake","spark","sprite","kindle"];
+  S.foe.hand = ["levi","mend","imp","fox","spark"];
+  S.log = ["Ember Fox attacks Stone Golem.", "Tide Serpent drains 2 life back."];
+  say("Your move, Emberkeeper — the Tidekeeper is at 14 life.");
+  if(shot === "win"){ S.foe.hp = 0; S.over = true;
+    $("winText").textContent = "Victory in 5 rounds, with 17 life to spare. The embers dance.";
+    $("winScreen").classList.add("on"); }
+  if(shot === "loss"){ S.you.hp = 0; S.over = true;
+    $("lossText").textContent = "The Tidekeeper stands at 14 life. Shuffle up and burn brighter.";
+    $("lossScreen").classList.add("on"); }
+  render();
+})();
+</script>
+</body>
+</html>
